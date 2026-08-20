@@ -101,6 +101,32 @@ awk '/timeout waiting for response/,/rm -f "\$_aerr"/' "$SRC" | grep -q 'rc=124'
   && ok "flash-lite still collapses to flash (agy has no lite tier)" \
   || bad "gemini-flash-lite now resolves to a token agy refuses to run"
 
+# --- passing an id through is only half the job: it must then be sent WITHOUT --effort ---
+# Found by running the real CLI rather than a fake one. Letting an explicit id survive the token map
+# (above) makes it reach agy for the first time, and agy refuses a model that already names its
+# effort if --effort is also present: "--model gemini-3.7-flash-high conflicts with --effort=medium".
+# This is the normal case, not an edge case — EVERY id in agy's published catalog carries a
+# -low/-medium/-high suffix, so before this, pinning any real model id was a guaranteed hard failure.
+for suffixed in gemini-3.7-flash-high gemini-3.6-flash-medium gemini-3.5-flash-low gemini-3.1-pro-low; do
+  [ -z "$(_agy_effort "$suffixed" medium 2>/dev/null)" ] \
+    && ok "$suffixed carries its own effort, so no --effort is produced for it" \
+    || bad "$suffixed would still be sent with --effort, the pair agy rejects"
+done
+
+# The bare-family path must be untouched by that: those ids carry no level, and agy refuses them
+# with an EMPTY effort just as hard, so dropping the flag everywhere would break the common case.
+[ -n "$(_agy_effort gemini-3.5-flash medium 2>/dev/null)" ] \
+  && ok "a bare family id still gets an effort (the flag is dropped only when the id names one)" \
+  || bad "the bare family id lost its --effort, which agy also refuses"
+
+# Assert the call site actually honours the empty return. The function can be right while the
+# dispatch still interpolates --effort unconditionally, which is exactly how this shipped.
+if grep -q -- '--model "$atok" ${aeffflag\[@\]+"${aeffflag\[@\]}"}' "$SRC"; then
+  ok "the agy dispatch builds --effort conditionally instead of always interpolating it"
+else
+  bad "the agy dispatch still passes --effort unconditionally"
+fi
+
 # The bare family defaults stay overridable: agy's catalog gains new dated releases, so a hardcoded
 # default goes stale and a caller needs a way to move it without waiting on this table.
 [ "$(OSRC_AGY_FLASH_DEFAULT=gemini-3.7-flash _agy_model_token flash)" = "gemini-3.7-flash" ] \
