@@ -9172,11 +9172,33 @@ delegate_ccnative() {
 
 # _agy_model_token <gemini-cli/api id> -> the token the Antigravity `agy` CLI accepts. agy exposes
 # its own curated (keyless) model set (see `agy models`); it has no flash-lite and uses non-preview
-# ids. agy is lenient (falls back to its default on an unknown token), so this is best-effort.
+# ids.
+#
+# NOTE: agy does NOT silently fall back on an unknown token -- it hard-errors
+# ("invalid model selection (--model X --effort Y)"), so a token this function emits must be one
+# agy actually serves.
+#
+# The `*flash*`/`*pro*` substring arms exist to translate gemini-API-only ids into agy's catalog
+# (strip `-preview`, collapse `flash-lite` since agy has no lite tier). But they matched on
+# SUBSTRING, so they also swallowed an id that was ALREADY a valid agy token: `-m gemini-3.7-flash`
+# dispatched gemini-3.5-flash instead, silently, with no indication a substitution had happened.
+# Any newer release agy adds hits the same path.
+#
+# So: an id already shaped like agy's catalog (`gemini-<ver>-flash[...]` / `gemini-<ver>-pro[...]`,
+# incl. effort-suffixed forms like gemini-3.6-flash-high) passes through unchanged -- EXCEPT the
+# `-preview`/`-lite` API-only suffixes, which agy rejects outright and which therefore must still
+# fall through to a family default. The two defaults are overridable because agy's catalog gains
+# new dated releases and a hardcoded default goes stale.
 _agy_model_token() {
   case "$1" in
-    *pro*)   echo "gemini-3.1-pro" ;;
-    *flash*) echo "gemini-3.5-flash" ;;   # covers flash + flash-lite (agy has no lite tier)
+    # API-only suffixes agy's catalog does not carry: must fall through to a family default below.
+    *-preview|*-lite) : ;;
+    # Already a valid agy token -> never rewrite an explicit, serveable model choice.
+    gemini-[0-9]*.[0-9]*-flash*|gemini-[0-9]*.[0-9]*-pro*) echo "$1"; return 0 ;;
+  esac
+  case "$1" in
+    *pro*)   echo "${OSRC_AGY_PRO_DEFAULT:-gemini-3.1-pro}" ;;
+    *flash*) echo "${OSRC_AGY_FLASH_DEFAULT:-gemini-3.5-flash}" ;;   # covers flash + flash-lite (agy has no lite tier)
     *)       echo "$1" ;;
   esac
 }
