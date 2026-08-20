@@ -77,6 +77,40 @@ awk '/timeout waiting for response/,/rm -f "\$_aerr"/' "$SRC" | grep -q 'rc=124'
   && ok "a lane that never answered exits non-zero (never mistaken for success)" \
   || bad "an unanswered request could still exit 0"
 
+# --- ...but that whole diagnostic is dead unless the capture file actually gets created ---
+# Every check above is a grep over the source, which is precisely how this survived: the strings
+# were all present and passing while the branch they describe could never run. GNU mktemp REFUSES
+# a -t template without at least six trailing X's ("too few X's in template"), creating nothing and
+# returning 1, so _aerr was empty, `tee ""` failed, and the grep below it read a nonexistent file.
+# BSD/macOS mktemp accepts a bare prefix, which is how a Linux-broken template shipped.
+# These assertions RUN the template instead of matching text about it.
+_tmpl="$(awk '/vehicle" = "agy"/,/record_ledger antigravity-agy/' "$SRC" | grep -o 'mktemp -t [^)"]*' | head -1)"
+[ -n "$_tmpl" ] \
+  && ok "located the agy stderr-capture mktemp template in the source" \
+  || bad "could not locate the agy stderr-capture mktemp template"
+_probe="$(eval "$_tmpl" 2>/dev/null)"
+if [ -n "$_probe" ] && [ -f "$_probe" ]; then
+  ok "the agy stderr-capture template actually creates a file on this platform"
+  rm -f "$_probe"
+else
+  bad "the agy mktemp template creates nothing — stderr capture and the timeout translation are dead code"
+fi
+
+# Guard the whole class, not just the one site that was broken.
+if grep -o 'mktemp -t [^)"]*' "$SRC" | grep -qv 'XXXXXX'; then
+  bad "a 'mktemp -t' template omits its XXXXXX slot (GNU mktemp rejects the call outright)"
+else
+  ok "every 'mktemp -t' template carries an XXXXXX slot"
+fi
+
+# And the translation must match its own captured text once the file exists.
+_aerr_probe="$(mktemp -t osrc-agy-selftest.XXXXXX)"
+printf 'timeout waiting for response\n' > "$_aerr_probe"
+grep -qi 'timeout waiting for response' "$_aerr_probe" \
+  && ok "the dead-lane translation matches once its capture file exists" \
+  || bad "the timeout translation cannot match the text it captures"
+rm -f "$_aerr_probe"
+
 # --- an explicit, serveable model choice must never be rewritten ---
 # The substring arms in _agy_model_token translate gemini-API-only ids into agy's catalog, but they
 # used to match on SUBSTRING alone, so they also swallowed ids that were ALREADY valid agy tokens:

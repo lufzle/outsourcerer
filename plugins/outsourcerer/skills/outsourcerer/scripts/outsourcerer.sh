@@ -9293,7 +9293,11 @@ delegate_gmnative() {
     # same way it reports a slow one, and at the default 5m print-timeout that costs five minutes per
     # attempt to learn nothing. The distinguishing fact is that agy's own auth/model resolution
     # succeeded and only the generation never returned, which points at the backend, not the request.
-    local _aerr; _aerr="$(mktemp -t osrc-agy)"
+    # The XXXXXX slot is REQUIRED: GNU mktemp rejects a -t template without at least six
+    # trailing X's ("too few X's in template"), creates nothing, and returns 1. BSD/macOS
+    # mktemp accepts a bare prefix, which is how a template that never worked on Linux shipped.
+    # An empty _aerr silently disables the stderr capture and the timeout translation below.
+    local _aerr; _aerr="$(mktemp -t osrc-agy.XXXXXX)"
     agy -p "$wrapped" ${aflag[@]+"${aflag[@]}"} --model "$atok" ${aeffflag[@]+"${aeffflag[@]}"} \
         --print-timeout "${OSRC_AGY_PRINT_TIMEOUT:-5m}" 2> >(tee "$_aerr" >&2) || rc=$?
     if grep -qi 'timeout waiting for response' "$_aerr" 2>/dev/null; then
