@@ -111,6 +111,39 @@ grep -qi 'timeout waiting for response' "$_aerr_probe" \
   || bad "the timeout translation cannot match the text it captures"
 rm -f "$_aerr_probe"
 
+# --- the gemini lane must not be missing from the lists that tell users it exists ---
+# Found by delegating the audit itself: two `--provider` error/help strings named 10 providers while
+# the code accepted 12. The worst is the dispatch die at the `*)` fallback, whose case arm ONE LINE
+# ABOVE is `gemini|gm) disp=gmnative` — so a user with a typo'd provider was told gemini is not a
+# valid choice by the very function that routes it. `doctor` printed the same short list.
+# Every case arm that accepts this lane is spelled `gemini|gm`, so the alias travels with the name.
+# `warp` anchors the FULL roster: it appears in every complete list and in none of the
+# deliberately-narrower session-start ones, so it selects exactly the lists that must be complete.
+_bad=0
+while IFS= read -r _line; do
+  case "$_line" in *gemini*) ;; *) _bad=$((_bad+1)) ;; esac
+done <<EOF2
+$(grep -o -- '--provider [a-z|]*warp[a-z|]*' "$SRC")
+EOF2
+[ "$_bad" = "0" ] && ok "every full --provider list names the gemini lane" \
+  || bad "$_bad full --provider list(s) omit gemini while the code accepts it"
+
+_bad=0
+while IFS= read -r _line; do
+  [ -n "$_line" ] || continue
+  case "$_line" in *"gemini|gm"*|*"gm|gemini"*) ;; *) _bad=$((_bad+1)) ;; esac
+done <<EOF2
+$(grep -o -- '--provider [a-z|]*gemini[a-z|]*' "$SRC")
+EOF2
+[ "$_bad" = "0" ] && ok "every --provider list naming gemini also names its gm alias" \
+  || bad "$_bad --provider list(s) name gemini but omit the gm alias the case arms accept"
+
+# The specific pairing that made the dispatch bug absurd: the router handles gemini|gm, so the
+# unknown-provider message it falls through to must not claim otherwise.
+awk '/gemini\|gm\) disp=gmnative/,/unknown provider/' "$SRC" | grep -q 'gemini|gm|claudex' \
+  && ok "the unknown-provider message agrees with the router one line above it" \
+  || bad "the unknown-provider die still omits a lane the adjacent case arm routes"
+
 # --- an explicit, serveable model choice must never be rewritten ---
 # The substring arms in _agy_model_token translate gemini-API-only ids into agy's catalog, but they
 # used to match on SUBSTRING alone, so they also swallowed ids that were ALREADY valid agy tokens:
